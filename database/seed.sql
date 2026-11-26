@@ -11,7 +11,8 @@ VALUES
   ('T1059', 'Command and Scripting Interpreter', 'Execution', 'Adversaries may abuse command and script interpreters such as PowerShell, Bash, or cmd.exe to execute arbitrary code.'),
   ('T1071', 'Application Layer Protocol', 'Command and Control', 'Adversaries may communicate using application layer protocols (HTTP, HTTPS, DNS) to blend in with legitimate network traffic.'),
   ('T1190', 'Exploit Public-Facing Application', 'Initial Access', 'Adversaries may attempt to exploit a vulnerability in an Internet-facing computer or program to gain initial entry.'),
-  ('T1078', 'Valid Accounts', 'Defense Evasion', 'Adversaries may obtain and abuse credentials of existing accounts as a means of maintaining access and circumventing access controls.')
+  ('T1078', 'Valid Accounts', 'Defense Evasion', 'Adversaries may obtain and abuse credentials of existing accounts as a means of maintaining access and circumventing access controls.'),
+  ('T1548', 'Abuse Elevation Control Mechanism', 'Privilege Escalation', 'Adversaries may circumvent mechanisms designed to control elevate privileges (such as sudo, su, or UAC) to gain higher-level permissions.')
 ON CONFLICT (technique_id) DO UPDATE 
 SET name = EXCLUDED.name,
     tactic = EXCLUDED.tactic,

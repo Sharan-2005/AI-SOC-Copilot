@@ -1,5 +1,5 @@
-import json
 import logging
+import os
 from typing import Dict, Any, List, Tuple
 from fastapi import APIRouter, Depends, UploadFile, File, HTTPException
 from sqlalchemy.orm import Session
@@ -14,73 +14,43 @@ logger = logging.getLogger("routers.logs")
 
 router = APIRouter(prefix="/api/logs", tags=["Log Ingestion"])
 
-def bulk_insert_events(events_data: List[Dict[str, Any]], db: Session) -> Tuple[int, int]:
+ALLOWED_EXTENSIONS = {".log", ".txt", ".json", ".ndjson", ".csv", ".xml"}
+MAX_UPLOAD_BYTES = 15 * 1024 * 1024  # 15 MB safety cap
+
+
+def bulk_insert_events(events_data: List[Dict[str, Any]], db: Session) -> Tuple[List[Event], int]:
     """
-    Inserts normalized events into Supabase PostgreSQL efficiently.
-    Uses PostgreSQL COPY protocol via DBAPI connection (fastest for bulk data).
-    Falls back to chunked multi-values insert if COPY is unavailable.
-    Returns (inserted_count, failed_count).
+    Inserts normalized events into Supabase PostgreSQL efficiently in chunks,
+    returning persisted Event ORM objects (with assigned IDs) and failed count.
     """
     if not events_data:
-        return 0, 0
+        return [], 0
 
-    # 1. Try PostgreSQL COPY protocol via raw DBAPI connection
-    try:
-        raw_conn = db.connection().connection
-        if hasattr(raw_conn, "cursor"):
-            with raw_conn.cursor() as cur:
-                if hasattr(cur, "copy"):
-                    with cur.copy(
-                        "COPY events (source, host, source_ip, destination_ip, source_port, destination_port, protocol, event_type, raw_data, timestamp) FROM STDIN"
-                    ) as copy:
-                        for r in events_data:
-                            raw_json = json.dumps(r["raw_data"]) if r.get("raw_data") is not None else None
-                            ts = r["timestamp"]
-                            ts_str = ts.isoformat() if hasattr(ts, "isoformat") else str(ts)
-                            copy.write_row((
-                                r["source"],
-                                r.get("host"),
-                                r.get("source_ip"),
-                                r.get("destination_ip"),
-                                r.get("source_port"),
-                                r.get("destination_port"),
-                                r.get("protocol"),
-                                r["event_type"],
-                                raw_json,
-                                ts_str
-                            ))
-                    db.commit()
-                    return len(events_data), 0
-    except Exception as exc:
-        logger.warning(f"Fast COPY failed ({exc}), falling back to chunked multi-values insert.")
-        db.rollback()
-
-    # 2. Fallback: Core multi-values insert in chunks of 500
     CHUNK_SIZE = 500
-    inserted = 0
+    persisted_events: List[Event] = []
     failed = 0
+
     for i in range(0, len(events_data), CHUNK_SIZE):
         chunk = events_data[i : i + CHUNK_SIZE]
         try:
-            db.execute(insert(Event), chunk)
+            rows = db.scalars(insert(Event).returning(Event), chunk).all()
             db.commit()
-            inserted += len(chunk)
+            persisted_events.extend(rows)
         except Exception as exc:
+            logger.warning(f"Chunked insert failed ({exc}), falling back to row-by-row insert.")
             db.rollback()
             for item in chunk:
                 try:
-                    db.execute(insert(Event), [item])
+                    row = db.scalar(insert(Event).returning(Event), [item])
                     db.commit()
-                    inserted += 1
+                    if row:
+                        persisted_events.append(row)
                 except Exception:
                     db.rollback()
                     failed += 1
 
-    return inserted, failed
+    return persisted_events, failed
 
-import os
-
-ALLOWED_EXTENSIONS = {".log", ".txt", ".json", ".csv"}
 
 @router.post("/upload")
 def upload_log_file(
@@ -88,12 +58,9 @@ def upload_log_file(
     db: Session = Depends(get_db)
 ) -> Dict[str, Any]:
     """
-    Receives an uploaded security log file (.log, .txt, .json, .csv).
-    Detects format, parses and normalizes records, batch inserts events into Supabase,
+    Receives an uploaded security log file (.log, .txt, .json, .ndjson, .csv, .xml).
+    Detects format, parses and normalizes records, inserts events into Supabase,
     and executes deterministic detection and incident correlation.
-    
-    Uses synchronous worker execution so the main event loop remains unblocked,
-    ensuring health checks and other requests continue responding without delay.
     """
     if not file.filename:
         raise HTTPException(status_code=400, detail="Uploaded file has no filename.")
@@ -102,14 +69,36 @@ def upload_log_file(
     if ext not in ALLOWED_EXTENSIONS:
         raise HTTPException(
             status_code=400,
-            detail=f"Unsupported file format '{ext or 'unknown'}'. Only .log, .txt, .json, and .csv files are permitted."
+            detail=(
+                f"Unsupported file format '{ext or 'unknown'}'. "
+                "Only .log, .txt, .json, .ndjson, .csv, and .xml files are permitted."
+            )
         )
 
     try:
         content_bytes = file.file.read()
+        if len(content_bytes) > MAX_UPLOAD_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail=f"File exceeds maximum allowed size of {MAX_UPLOAD_BYTES // (1024 * 1024)} MB."
+            )
         content = content_bytes.decode("utf-8", errors="replace")
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Failed to read uploaded file: {str(exc)}")
+
+    if not content.strip():
+        return {
+            "filename": file.filename,
+            "format": ext.lstrip(".") or "text",
+            "total_records": 0,
+            "parsed_records": 0,
+            "failed_records": 0,
+            "alerts_created": 0,
+            "incidents_created": 0,
+            "warnings": ["Uploaded file is empty."],
+        }
 
     # 1. Parse and normalize
     try:
@@ -128,24 +117,23 @@ def upload_log_file(
         }
 
     # 2. Batch insert valid events into Supabase PostgreSQL
-    inserted_count = 0
+    persisted_events: List[Event] = []
     if norm_events:
         try:
-            inserted_count, insert_failed = bulk_insert_events(norm_events, db)
+            persisted_events, insert_failed = bulk_insert_events(norm_events, db)
             failed += insert_failed
         except Exception as exc:
             logger.error(f"Database error during bulk insert: {exc}", exc_info=True)
             raise HTTPException(status_code=500, detail="Database error persisting log events.")
 
-    # 3. Run deterministic detection engine on the ingested batch
+    # 3. Run deterministic detection engine on persisted events (with real DB IDs)
     alerts_created = 0
     incidents_created = 0
-    if norm_events:
+    created_alerts = []
+    if persisted_events:
         try:
-            # Build in-memory event objects for the rule engine
-            event_objects = [Event(**e) for e in norm_events]
-            alerts, incidents = run_detection(event_objects, db)
-            alerts_created = len(alerts)
+            created_alerts, incidents = run_detection(persisted_events, db)
+            alerts_created = len(created_alerts)
             incidents_created = len(incidents)
         except Exception as exc:
             logger.error(f"Error executing detection engine on uploaded events: {exc}", exc_info=True)
@@ -154,8 +142,18 @@ def upload_log_file(
         "filename": file.filename,
         "format": fmt,
         "total_records": total,
-        "parsed_records": inserted_count,
+        "parsed_records": len(persisted_events),
         "failed_records": failed,
         "alerts_created": alerts_created,
-        "incidents_created": incidents_created
+        "incidents_created": incidents_created,
+        "alerts": [
+            {
+                "id": a.id,
+                "title": a.title,
+                "severity": a.severity,
+                "detection_rule": a.detection_rule,
+                "source_ip": a.source_ip,
+            }
+            for a in created_alerts
+        ],
     }

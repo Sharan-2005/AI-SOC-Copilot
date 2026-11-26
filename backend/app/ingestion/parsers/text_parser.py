@@ -26,22 +26,36 @@ RE_GENERIC_IP = re.compile(
     r'\b(?P<ip>(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?))\b'
 )
 RE_SYSLOG_HEADER = re.compile(
-    r'^(?P<timestamp>[A-Z][a-z]{2}\s+\d+\s+\d{2}:\d{2}:\d{2})\s+(?P<host>\S+)\s+(?P<process>\S+?)(?:\[\d+\])?:'
+    r'^(?:<\d+>)?(?P<timestamp>[A-Z][a-z]{2}\s+\d+\s+\d{2}:\d{2}:\d{2})\s+(?P<host>\S+)\s+(?P<process>\S+?)(?:\[\d+\])?:'
+)
+RE_RFC5424_HEADER = re.compile(
+    r'^<\d+>\d+\s+(?P<timestamp>\S+)\s+(?P<host>\S+)\s+(?P<process>\S+)\s+(?P<pid>\S+)\s+(?P<msgid>\S+)'
 )
 
+
 def parse_text_line(line: str) -> Dict[str, Any]:
-    """Parse a single text or auth.log line into standard event fields."""
+    """Parse a single text, syslog (RFC3164/RFC5424), or auth.log line into standard event fields."""
     record: Dict[str, Any] = {
         "raw_data": {"message": line},
         "event_type": "generic_log",
         "source": "auth_log"
     }
 
-    # Extract syslog header if present (e.g. "Oct 12 09:15:20 soc-srv01 sshd[1234]: ...")
-    syslog_match = RE_SYSLOG_HEADER.match(line)
-    if syslog_match:
-        record["timestamp"] = syslog_match.group("timestamp")
-        record["host"] = syslog_match.group("host")
+    # Extract syslog header (RFC5424 or RFC3164)
+    rfc5424_match = RE_RFC5424_HEADER.match(line)
+    if rfc5424_match:
+        record["timestamp"] = rfc5424_match.group("timestamp")
+        if rfc5424_match.group("host") != "-":
+            record["host"] = rfc5424_match.group("host")
+        record["source"] = "syslog"
+    else:
+        syslog_match = RE_SYSLOG_HEADER.match(line)
+        if syslog_match:
+            record["timestamp"] = syslog_match.group("timestamp")
+            record["host"] = syslog_match.group("host")
+            proc = syslog_match.group("process").lower()
+            if "sshd" not in proc and "sudo" not in proc and "auth" not in proc:
+                record["source"] = "syslog"
 
     # 1. Failed Login Check
     m = RE_FAILED_PASSWORD.search(line)
@@ -72,7 +86,6 @@ def parse_text_line(line: str) -> Dict[str, Any]:
         record["event_type"] = "command_exec"
         record["raw_data"]["user"] = m.group("user")
         record["raw_data"]["command"] = m.group("cmd").strip()
-        # Look for source IP in the line if available
         ip_m = RE_GENERIC_IP.search(line)
         if ip_m:
             record["source_ip"] = ip_m.group("ip")
@@ -101,8 +114,7 @@ def parse_text_line(line: str) -> Dict[str, Any]:
     ip_m = RE_GENERIC_IP.search(line)
     if ip_m:
         record["source_ip"] = ip_m.group("ip")
-    
-    # Check if keyword indicates event type
+
     lower = line.lower()
     if "failed" in lower or "denied" in lower or "invalid user" in lower:
         record["event_type"] = "failed_login"
@@ -113,9 +125,10 @@ def parse_text_line(line: str) -> Dict[str, Any]:
 
     return record
 
+
 def parse_text_content(content: str) -> Tuple[List[Dict[str, Any]], int]:
     """
-    Parses plaintext / log content line by line.
+    Parses plaintext / syslog / auth.log content line by line.
     Returns (valid_records, failed_count).
     """
     records: List[Dict[str, Any]] = []

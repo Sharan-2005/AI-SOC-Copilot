@@ -3,7 +3,21 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
-from app.routers import health, events, alerts, incidents, mitre, dashboard, logs, simulator, system, icmp
+from app.routers import (
+    health,
+    events,
+    alerts,
+    incidents,
+    mitre,
+    dashboard,
+    logs,
+    simulator,
+    system,
+    icmp,
+    ai,
+    threat_intel,
+    ingest,
+)
 from app.database.init_db import init_tables
 
 logging.basicConfig(
@@ -51,6 +65,9 @@ app.include_router(logs.router)
 app.include_router(simulator.router)
 app.include_router(system.router)
 app.include_router(icmp.router)
+app.include_router(ai.router)
+app.include_router(threat_intel.router)
+app.include_router(ingest.router)
 
 @app.get("/", tags=["Root"])
 def root():

@@ -1,16 +1,13 @@
 import React, { useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { 
-  UploadCloud, 
-  FileText, 
-  CheckCircle2, 
-  AlertTriangle, 
-  ShieldAlert, 
-  ArrowRight, 
-  RefreshCw, 
-  FileCheck, 
-  Info,
-  Layers
+import {
+  UploadCloud,
+  CheckCircle2,
+  AlertTriangle,
+  ArrowRight,
+  RefreshCw,
+  FileCheck,
+  Info
 } from 'lucide-react';
 import { uploadLogFile } from '../services/api';
 import { useSocRefresh } from '../context/SocRefreshContext';
@@ -34,17 +31,17 @@ Sep 17 14:10:25 auth-srv sshd[112]: Accepted password for analyst from 10.0.0.22
 198.51.100.77 - - [17/Sep/2026:14:15:18 +0000] "POST /login.php HTTP/1.1" 401 1042 "-" "Mozilla/5.0"
 198.51.100.77 - - [17/Sep/2026:14:15:22 +0000] "GET /search?q=' OR 1=1-- HTTP/1.1" 200 3120 "-" "Mozilla/5.0"`,
 
-  json_stream: `[
-  {"timestamp": "2026-09-17T14:20:00Z", "source_ip": "192.168.1.99", "destination_port": 22, "event_type": "failed_login", "raw_data": {"user": "admin"}},
-  {"timestamp": "2026-09-17T14:20:05Z", "source_ip": "192.168.1.99", "destination_port": 22, "event_type": "failed_login", "raw_data": {"user": "root"}},
-  {"timestamp": "2026-09-17T14:20:10Z", "source_ip": "192.168.1.99", "destination_port": 80, "event_type": "http_request", "raw_data": {"path": "/admin' OR 1=1"}}
-]`
+  suricata_eve: `{"timestamp":"2026-09-17T14:20:00Z","event_type":"http","src_ip":"203.0.113.42","src_port":54112,"dest_ip":"10.0.0.5","dest_port":80,"proto":"TCP","http":{"hostname":"web-01","url":"/api/items?id=1' UNION SELECT 1,2--","http_method":"GET","status":200}}
+{"timestamp":"2026-09-17T14:20:05Z","event_type":"alert","src_ip":"203.0.113.42","src_port":54113,"dest_ip":"10.0.0.5","dest_port":22,"proto":"TCP","alert":{"signature":"ET SCAN Potential SSH Scan","severity":1}}`
 };
+
+const ALLOWED_EXTENSIONS = ['.log', '.txt', '.json', '.ndjson', '.csv', '.xml'];
 
 export default function LogUploadPage() {
   const [file, setFile] = useState(null);
   const [dragActive, setDragActive] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState(0);
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
   const fileInputRef = useRef(null);
@@ -54,12 +51,26 @@ export default function LogUploadPage() {
     setError(null);
   });
 
-  const ALLOWED_EXTENSIONS = ['.log', '.txt', '.json', '.csv'];
-
   const isAllowedFile = (fileObj) => {
     if (!fileObj || !fileObj.name) return false;
     const name = fileObj.name.toLowerCase();
     return ALLOWED_EXTENSIONS.some((ext) => name.endsWith(ext));
+  };
+
+  const handleSelectedFile = (chosen) => {
+    if (!chosen) return;
+    if (!isAllowedFile(chosen)) {
+      const ext = chosen.name.includes('.') ? `.${chosen.name.split('.').pop()}` : 'unknown';
+      setError(
+        `Unsupported file format '${ext}'. Permitted formats: .log, .txt, .json, .ndjson, .csv, .xml.`
+      );
+      setFile(null);
+      setResult(null);
+      return;
+    }
+    setFile(chosen);
+    setError(null);
+    setResult(null);
   };
 
   const handleDrag = (e) => {
@@ -77,48 +88,25 @@ export default function LogUploadPage() {
     e.stopPropagation();
     setDragActive(false);
     if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      const droppedFile = e.dataTransfer.files[0];
-      if (!isAllowedFile(droppedFile)) {
-        const ext = droppedFile.name.includes('.') ? `.${droppedFile.name.split('.').pop()}` : 'unknown';
-        setError(`Unsupported file format '${ext}'. Only .log, .txt, .json, and .csv files are permitted.`);
-        setFile(null);
-        setResult(null);
-        return;
-      }
-      setFile(droppedFile);
-      setError(null);
-      setResult(null);
+      handleSelectedFile(e.dataTransfer.files[0]);
     }
   };
 
   const handleFileChange = (e) => {
     if (e.target.files && e.target.files[0]) {
-      const chosenFile = e.target.files[0];
-      if (!isAllowedFile(chosenFile)) {
-        const ext = chosenFile.name.includes('.') ? `.${chosenFile.name.split('.').pop()}` : 'unknown';
-        setError(`Unsupported file format '${ext}'. Only .log, .txt, .json, and .csv files are permitted.`);
-        setFile(null);
-        setResult(null);
-        e.target.value = '';
-        return;
-      }
-      setFile(chosenFile);
-      setError(null);
-      setResult(null);
+      handleSelectedFile(e.target.files[0]);
       e.target.value = '';
     }
   };
 
   const handleUpload = async () => {
     if (!file) return;
-    if (!isAllowedFile(file)) {
-      setError('Unsupported file format. Please upload a valid .log, .txt, .json, or .csv file.');
-      return;
-    }
     setUploading(true);
+    setProgress(10);
     setError(null);
     try {
-      const data = await uploadLogFile(file);
+      const data = await uploadLogFile(file, (pct) => setProgress(pct));
+      setProgress(100);
       setResult(data);
     } catch (err) {
       setError(err.response?.data?.detail || err.message || 'Failed to upload log file');
@@ -138,29 +126,28 @@ export default function LogUploadPage() {
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
-      
-      {/* Page Header */}
-      <div className="border-b border-gray-800 pb-5">
+      {/* Header */}
+      <div className="border-b border-gray-800 pb-4">
         <h2 className="text-xl font-bold text-white flex items-center gap-2.5">
-          <UploadCloud className="w-6 h-6 text-cyan-400" />
-          Upload Security Logs
+          <UploadCloud className="w-5 h-5 text-cyan-400" />
+          Log Ingestion &amp; Normalization
         </h2>
-        <p className="text-xs text-slate-400 mt-1">
-          Ingest raw telemetry into canonical events and execute the deterministic detection engine.
+        <p className="text-xs text-slate-400 font-mono mt-1">
+          Upload security logs to normalize events into Supabase and execute deterministic threat detection.
         </p>
       </div>
 
-      {/* Supported Formats Banner */}
+      {/* Supported Formats */}
       <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl soc-glass border border-gray-800 text-xs font-mono">
         <div className="flex items-center gap-2 text-slate-300">
           <Info className="w-4 h-4 text-cyan-400 shrink-0" />
-          <span>Supported File Formats:</span>
+          <span>Supported Formats:</span>
         </div>
-        <div className="flex items-center gap-2">
-          {['.LOG (Syslog / Auth)', '.TXT', '.JSON / NDJSON', '.CSV'].map((fmt) => (
+        <div className="flex flex-wrap items-center gap-2">
+          {['.LOG / Syslog', '.TXT', '.JSON / .NDJSON', '.CSV', '.XML', 'Apache / Nginx', 'Suricata / Wazuh / Zeek'].map((fmt) => (
             <span
               key={fmt}
-              className="px-2.5 py-1 rounded bg-black/40 border border-gray-700 text-cyan-400 text-[11px] font-semibold"
+              className="px-2 py-0.5 rounded bg-black/40 border border-gray-700 text-cyan-400 text-[11px]"
             >
               {fmt}
             </span>
@@ -168,16 +155,15 @@ export default function LogUploadPage() {
         </div>
       </div>
 
-      {/* Main Upload Zone */}
-      <div className="p-6 rounded-xl soc-glass border border-gray-800 space-y-6">
-        
+      {/* Upload Dropzone */}
+      <div className="p-6 rounded-xl soc-glass border border-gray-800 space-y-5">
         <div
           onDragEnter={handleDrag}
           onDragLeave={handleDrag}
           onDragOver={handleDrag}
           onDrop={handleDrop}
           onClick={() => fileInputRef.current?.click()}
-          className={`border-2 border-dashed rounded-xl p-8 text-center cursor-pointer transition flex flex-col items-center justify-center min-h-[200px] ${
+          className={`border-2 border-dashed rounded-xl p-8 text-center cursor-pointer transition flex flex-col items-center justify-center min-h-[180px] ${
             dragActive
               ? 'border-cyan-400 bg-cyan-500/10'
               : file
@@ -188,82 +174,92 @@ export default function LogUploadPage() {
           <input
             ref={fileInputRef}
             type="file"
-            accept=".log,.txt,.json,.csv"
+            accept=".log,.txt,.json,.ndjson,.csv,.xml"
             onChange={handleFileChange}
             className="hidden"
           />
 
           {file ? (
-            <div className="space-y-2">
-              <div className="inline-flex p-3 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
-                <FileCheck className="w-8 h-8" />
+            <div className="space-y-1.5">
+              <div className="inline-flex p-2.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
+                <FileCheck className="w-7 h-7" />
               </div>
               <p className="text-sm font-bold text-white font-mono">{file.name}</p>
               <p className="text-xs text-slate-400 font-mono">
-                {(file.size / 1024).toFixed(1)} KB — Ready to Ingest
+                {(file.size / 1024).toFixed(1)} KB — Ready
               </p>
-              <span className="text-[11px] text-cyan-400 underline block pt-1">
-                Click or drag to choose a different file
-              </span>
             </div>
           ) : (
-            <div className="space-y-3">
-              <div className="inline-flex p-3 rounded-full bg-cyan-500/10 text-cyan-400 border border-cyan-500/30">
-                <UploadCloud className="w-8 h-8" />
+            <div className="space-y-2.5">
+              <div className="inline-flex p-2.5 rounded-full bg-cyan-500/10 text-cyan-400 border border-cyan-500/30">
+                <UploadCloud className="w-7 h-7" />
               </div>
               <div>
                 <p className="text-sm font-semibold text-white">
-                  Drag and drop your security log file here, or{' '}
-                  <span className="text-cyan-400 underline">browse</span>
+                  Drag and drop your log file here, or <span className="text-cyan-400 underline">browse</span>
                 </p>
                 <p className="text-xs text-slate-400 mt-1 font-mono">
-                  Supports .log, .txt, .json, .csv files up to 10MB
+                  Supports .log, .txt, .json, .ndjson, .csv, .xml up to 15 MB
                 </p>
               </div>
             </div>
           )}
         </div>
 
-        {/* Action Buttons */}
-        <div className="flex items-center justify-between pt-2">
-          <div className="text-xs text-slate-500 font-mono">
-            {file ? `Selected: ${file.name}` : 'No file selected'}
+        {/* Upload Progress Bar */}
+        {uploading && (
+          <div className="space-y-1.5">
+            <div className="flex justify-between text-[11px] font-mono text-cyan-400">
+              <span>Uploading &amp; running detection rules...</span>
+              <span>{progress}%</span>
+            </div>
+            <div className="w-full h-1.5 bg-gray-800 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-cyan-500 transition-all duration-200"
+                style={{ width: `${progress}%` }}
+              />
+            </div>
           </div>
+        )}
+
+        <div className="flex items-center justify-between">
+          <span className="text-xs text-slate-500 font-mono">
+            {file ? `Selected: ${file.name}` : 'No file selected'}
+          </span>
 
           <button
             onClick={handleUpload}
             disabled={!file || uploading}
-            className="inline-flex items-center space-x-2 px-5 py-2.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white font-semibold text-xs font-mono transition shadow-lg shadow-cyan-600/20"
+            className="inline-flex items-center space-x-2 px-5 py-2.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white font-semibold text-xs font-mono transition"
           >
             {uploading ? (
               <>
                 <RefreshCw className="w-4 h-4 animate-spin" />
-                <span>Processing & Detecting...</span>
+                <span>Ingesting...</span>
               </>
             ) : (
               <>
                 <UploadCloud className="w-4 h-4" />
-                <span>Upload & Ingest Logs</span>
+                <span>Upload &amp; Analyze</span>
               </>
             )}
           </button>
         </div>
 
-        {/* Error Notification */}
         {error && (
-          <div className="p-4 rounded-lg bg-red-950/40 border border-red-800 text-xs font-mono text-red-300 flex items-center gap-2">
+          <div className="p-3.5 rounded-lg bg-red-950/40 border border-red-800 text-xs font-mono text-red-300 flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
-        {/* Ingestion Results Card */}
+        {/* Results */}
         {result && (
-          <div className="p-6 rounded-xl bg-[#0d1527] border border-cyan-500/30 space-y-4">
+          <div className="p-5 rounded-xl bg-[#0d1527] border border-cyan-500/30 space-y-4">
             <div className="flex items-center justify-between border-b border-gray-800 pb-3">
               <div className="flex items-center space-x-2">
                 <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-                <h3 className="text-sm font-bold text-white font-mono">Log Processing Summary</h3>
+                <h3 className="text-sm font-bold text-white font-mono">Ingestion Complete</h3>
               </div>
               <span className="text-xs font-mono text-cyan-400 uppercase bg-cyan-950/80 px-2 py-0.5 rounded border border-cyan-800">
                 Format: {result.format}
@@ -275,69 +271,53 @@ export default function LogUploadPage() {
                 <span className="text-slate-500 block text-[11px]">Total Records</span>
                 <span className="text-white font-bold text-base mt-0.5 block">{result.total_records}</span>
               </div>
-
               <div className="p-3 bg-black/40 rounded-lg border border-gray-800">
-                <span className="text-slate-500 block text-[11px]">Parsed & Stored</span>
+                <span className="text-slate-500 block text-[11px]">Successful</span>
                 <span className="text-emerald-400 font-bold text-base mt-0.5 block">{result.parsed_records}</span>
               </div>
-
               <div className="p-3 bg-black/40 rounded-lg border border-gray-800">
-                <span className="text-slate-500 block text-[11px]">Failed Records</span>
+                <span className="text-slate-500 block text-[11px]">Failed</span>
                 <span className={`font-bold text-base mt-0.5 block ${result.failed_records > 0 ? 'text-amber-400' : 'text-slate-400'}`}>
                   {result.failed_records}
                 </span>
               </div>
-
               <div className="p-3 bg-black/40 rounded-lg border border-gray-800">
                 <span className="text-slate-500 block text-[11px]">Alerts Generated</span>
                 <span className={`font-bold text-base mt-0.5 block ${result.alerts_created > 0 ? 'text-red-400' : 'text-cyan-400'}`}>
                   {result.alerts_created}
                 </span>
               </div>
-
               <div className="p-3 bg-black/40 rounded-lg border border-gray-800">
-                <span className="text-slate-500 block text-[11px]">Incidents Correlated</span>
-                <span className={`font-bold text-base mt-0.5 block ${result.incidents_created > 0 ? 'text-purple-400' : 'text-slate-400'}`}>
+                <span className="text-slate-500 block text-[11px]">Incidents</span>
+                <span className="text-cyan-400 font-bold text-base mt-0.5 block">
                   {result.incidents_created ?? 0}
                 </span>
               </div>
             </div>
 
-            <div className="flex items-center justify-between pt-3 border-t border-gray-800/80">
-              <span className="text-xs text-slate-400 font-mono">
-                Events stored in Supabase PostgreSQL and evaluated against 5 deterministic detection rules.
-              </span>
-              <div className="flex items-center gap-3">
-                <Link
-                  to="/alerts"
-                  className="inline-flex items-center space-x-1.5 px-3.5 py-1.5 rounded-lg bg-purple-600/30 hover:bg-purple-600/50 border border-purple-500/40 text-purple-300 text-xs font-mono font-medium transition"
-                >
-                  <span>View Alerts ({result.alerts_created})</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </Link>
-                <Link
-                  to="/events"
-                  className="inline-flex items-center space-x-1.5 px-3.5 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 border border-gray-700 text-slate-300 text-xs font-mono font-medium transition"
-                >
-                  <span>View Event Stream</span>
-                </Link>
-              </div>
+            <div className="flex flex-wrap items-center justify-end gap-3 pt-2 border-t border-gray-800/80">
+              <Link
+                to="/alerts"
+                className="inline-flex items-center space-x-1.5 px-3.5 py-1.5 rounded-lg bg-cyan-600/20 hover:bg-cyan-600/30 border border-cyan-500/40 text-cyan-300 text-xs font-mono font-medium transition"
+              >
+                <span>View Alerts ({result.alerts_created})</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+              <Link
+                to="/events"
+                className="inline-flex items-center space-x-1.5 px-3.5 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 border border-gray-700 text-slate-300 text-xs font-mono font-medium transition"
+              >
+                <span>View Event Stream</span>
+              </Link>
             </div>
           </div>
         )}
-
       </div>
 
-      {/* Demo Test Logs Section */}
+      {/* Quick Demo Presets */}
       <div className="p-5 rounded-xl soc-glass border border-gray-800 space-y-3">
-        <h4 className="text-xs font-mono uppercase text-slate-400 tracking-wider">
-          Quick Demo Presets (Test Ingestion with 1 Click)
-        </h4>
-        <p className="text-xs text-slate-400">
-          Click any preset below to load a simulated security log file for instant testing:
-        </p>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1 font-mono text-xs">
+        <h4 className="text-xs font-mono uppercase text-slate-400 tracking-wider">Sample Log Presets</h4>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 font-mono text-xs">
           <button
             onClick={() => handleUseSample('auth_log', 'auth_brute_force.log')}
             className="p-3 rounded-lg bg-black/40 hover:bg-black/70 border border-gray-800 hover:border-cyan-500/50 text-left transition space-y-1"
@@ -346,33 +326,32 @@ export default function LogUploadPage() {
               <span>Linux Auth Log</span>
               <span className="text-[10px] text-slate-500">.LOG</span>
             </div>
-            <p className="text-[11px] text-slate-400">11 Failed SSH attempts + 1 success. Triggers T1110 (Brute Force).</p>
+            <p className="text-[11px] text-slate-400">11 failed SSH logins (RULE_01 / T1110).</p>
           </button>
 
           <button
             onClick={() => handleUseSample('web_attack', 'access_attack.log')}
             className="p-3 rounded-lg bg-black/40 hover:bg-black/70 border border-gray-800 hover:border-cyan-500/50 text-left transition space-y-1"
           >
-            <div className="flex items-center justify-between text-purple-400 font-bold">
-              <span>Web Server Access Log</span>
+            <div className="flex items-center justify-between text-cyan-400 font-bold">
+              <span>Apache / Nginx Log</span>
               <span className="text-[10px] text-slate-500">.LOG</span>
             </div>
-            <p className="text-[11px] text-slate-400">SQL injection and Path Traversal probes. Triggers T1190 (Web Attack).</p>
+            <p className="text-[11px] text-slate-400">SQLi &amp; Path Traversal (RULE_04 / T1190).</p>
           </button>
 
           <button
-            onClick={() => handleUseSample('json_stream', 'events_batch.json')}
+            onClick={() => handleUseSample('suricata_eve', 'suricata_eve.ndjson')}
             className="p-3 rounded-lg bg-black/40 hover:bg-black/70 border border-gray-800 hover:border-cyan-500/50 text-left transition space-y-1"
           >
-            <div className="flex items-center justify-between text-emerald-400 font-bold">
-              <span>JSON Event Stream</span>
-              <span className="text-[10px] text-slate-500">.JSON</span>
+            <div className="flex items-center justify-between text-cyan-400 font-bold">
+              <span>Suricata EVE NDJSON</span>
+              <span className="text-[10px] text-slate-500">.NDJSON</span>
             </div>
-            <p className="text-[11px] text-slate-400">JSON array of multi-vector security events with metadata.</p>
+            <p className="text-[11px] text-slate-400">Suricata HTTP SQLi &amp; SSH scan events.</p>
           </button>
         </div>
       </div>
-
     </div>
   );
 }

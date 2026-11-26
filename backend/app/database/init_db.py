@@ -1,6 +1,5 @@
 import logging
-from datetime import datetime, timezone
-from sqlalchemy import select
+from sqlalchemy import select, text
 from app.database.connection import engine, SessionLocal
 from app.models import (
     Base,
@@ -51,17 +50,60 @@ DEFAULT_MITRE_TECHNIQUES = [
         "name": "Valid Accounts",
         "tactic": "Defense Evasion",
         "description": "Adversaries may obtain and abuse credentials of existing accounts as a means of maintaining access and circumventing access controls."
+    },
+    {
+        "technique_id": "T1548",
+        "name": "Abuse Elevation Control Mechanism",
+        "tactic": "Privilege Escalation",
+        "description": "Adversaries may circumvent mechanisms designed to control elevate privileges (such as sudo, su, or UAC) to gain higher-level permissions."
     }
 ]
 
+
+def apply_non_destructive_migrations():
+    """
+    Applies idempotent schema upgrades for existing PostgreSQL / Supabase databases
+    without dropping tables or existing records.
+    """
+    migration_statements = [
+        "ALTER TABLE ai_analyses ADD COLUMN IF NOT EXISTS analysis_type VARCHAR(64);",
+        "ALTER TABLE ai_analyses ADD COLUMN IF NOT EXISTS model_name VARCHAR(128);",
+        "ALTER TABLE ai_analyses ADD COLUMN IF NOT EXISTS summary TEXT;",
+        "ALTER TABLE ai_analyses ADD COLUMN IF NOT EXISTS impact TEXT;",
+        "ALTER TABLE ai_analyses ADD COLUMN IF NOT EXISTS next_steps JSONB;",
+    ]
+    with engine.begin() as conn:
+        for stmt in migration_statements:
+            conn.execute(text(stmt))
+
+    # Ensure new baseline MITRE techniques (e.g. T1548) exist even on previously seeded databases
+    db = SessionLocal()
+    try:
+        for tech_data in DEFAULT_MITRE_TECHNIQUES:
+            existing = db.scalar(
+                select(MitreTechnique).where(MitreTechnique.technique_id == tech_data["technique_id"])
+            )
+            if not existing:
+                db.add(MitreTechnique(**tech_data))
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        logger.warning(f"MITRE upsert during startup skipped: {exc}")
+    finally:
+        db.close()
+
+
 def init_tables():
     """
-    Non-destructively creates database tables according to SQLAlchemy metadata.
+    Non-destructively creates database tables according to SQLAlchemy metadata
+    and applies idempotent schema migrations.
     Existing tables and data are preserved.
     """
     logger.info("Verifying/creating database tables in PostgreSQL...")
     Base.metadata.create_all(bind=engine)
-    logger.info("Tables created or already exist.")
+    apply_non_destructive_migrations()
+    logger.info("Tables verified and migrations applied.")
+
 
 def seed_baseline_data():
     """
@@ -88,7 +130,7 @@ def seed_baseline_data():
             analyst = User(
                 username=default_username,
                 email="analyst@soc-copilot.internal",
-                password_hash="$2b$12$e8YqAOmrIevvTzK9o6NqP.uU85qVp7c4gDlh4j1z9bW0Gv8xK4eCe", # Placeholder demo hash
+                password_hash="$2b$12$e8YqAOmrIevvTzK9o6NqP.uU85qVp7c4gDlh4j1z9bW0Gv8xK4eCe",
                 role="analyst"
             )
             db.add(analyst)
@@ -121,7 +163,7 @@ def seed_baseline_data():
                 destination_ip="10.0.1.15",
                 severity="HIGH",
                 status="OPEN",
-                detection_rule="RULE_01_SSH_BRUTE_FORCE"
+                detection_rule="RULE_01_BRUTE_FORCE"
             )
             db.add(sample_alert)
             db.flush()
@@ -148,6 +190,7 @@ def seed_baseline_data():
         raise
     finally:
         db.close()
+
 
 if __name__ == "__main__":
     init_tables()

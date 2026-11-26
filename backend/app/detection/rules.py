@@ -4,8 +4,107 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy.orm import Session
 from sqlalchemy import select, and_, desc
 
+from app.config import settings
 from app.models.event import Event
 from app.schemas.alert import AlertCreate
+
+# Authoritative single source of truth for all SOC detection rules (RULE_01 to RULE_07)
+RULE_REGISTRY: List[Dict[str, Any]] = [
+    {
+        "rule_id": "RULE_01",
+        "backend_rule_id": "RULE_01_BRUTE_FORCE",
+        "name": "SSH Brute Force Attack",
+        "category": "Credential Access",
+        "severity": "HIGH",
+        "source": "SSH / Auth Log",
+        "condition": "> 10 failed login attempts from the same source IP within 10 minutes",
+        "mitre_id": "T1110",
+        "mitre_name": "Brute Force",
+        "description": "Triggered when repeated failed authentications (> 10) occur within time window."
+    },
+    {
+        "rule_id": "RULE_02",
+        "backend_rule_id": "RULE_02_PORT_SCAN",
+        "name": "Network Service Scanning",
+        "category": "Discovery",
+        "severity": "HIGH",
+        "source": "Firewall / Connection Log",
+        "condition": ">= 8 distinct destination ports probed by the same source IP within 5 minutes",
+        "mitre_id": "T1046",
+        "mitre_name": "Network Service Scanning",
+        "description": "Triggered when a single source IP probes multiple distinct destination ports (>= 8)."
+    },
+    {
+        "rule_id": "RULE_03",
+        "backend_rule_id": "RULE_03_SUSPICIOUS_COMMAND",
+        "name": "Suspicious Command Execution",
+        "category": "Execution",
+        "severity": "HIGH",
+        "source": "Audit / Process Telemetry",
+        "condition": "Regex match on suspicious interpreter or recon commands (powershell, cmd.exe, bash -c, whoami, net user, curl | sh, nc -e, /etc/passwd)",
+        "mitre_id": "T1059",
+        "mitre_name": "Command and Scripting Interpreter",
+        "description": "Detects suspicious command invocations (powershell, cmd.exe, whoami, net user, curl | sh)."
+    },
+    {
+        "rule_id": "RULE_04",
+        "backend_rule_id": "RULE_04_WEB_ATTACK",
+        "name": "Web Exploit / SQLi / Traversal",
+        "category": "Initial Access",
+        "severity": "HIGH",
+        "source": "Web Server / HTTP Access Log",
+        "condition": "Regex match on HTTP payload for SQLi (UNION SELECT, OR 1=1, SLEEP), XSS (<script>), or directory traversal (../)",
+        "mitre_id": "T1190",
+        "mitre_name": "Exploit Public-Facing Application",
+        "description": "Detects SQL injection signatures (UNION SELECT, OR 1=1) and directory traversal patterns."
+    },
+    {
+        "rule_id": "RULE_05",
+        "backend_rule_id": "RULE_05_PRIVILEGE_ESCALATION",
+        "name": "Privilege Escalation Indicator",
+        "category": "Privilege Escalation",
+        "severity": "HIGH",
+        "source": "System / Sudo Log",
+        "condition": "Regex match on privilege escalation commands (sudo su/bash/visudo, su root, /etc/sudoers, usermod -aG sudo/wheel, chown root)",
+        "mitre_id": "T1548",
+        "mitre_name": "Abuse Elevation Control Mechanism",
+        "description": "Detects unauthorized sudo operations, root shell spawning, and modification of /etc/sudoers."
+    },
+    {
+        "rule_id": "RULE_06",
+        "backend_rule_id": "RULE_06_ICMP_DOS",
+        "name": "ICMP Flood / Possible DoS",
+        "category": "Network Availability",
+        "severity": "HIGH",
+        "source": "Live ICMP Monitor",
+        "condition": f">= {settings.ICMP_DOS_THRESHOLD} incoming ICMP Echo Requests to a protected target within {settings.ICMP_WINDOW_SECONDS}s from < {settings.ICMP_UNIQUE_SOURCE_THRESHOLD} sources",
+        "mitre_id": "N/A — Network Availability Detection",
+        "mitre_name": "ICMP Flood",
+        "description": "Triggered when abnormal ICMP packet volume exceeds configured threshold from concentrated source(s)."
+    },
+    {
+        "rule_id": "RULE_07",
+        "backend_rule_id": "RULE_07_ICMP_DDOS",
+        "name": "ICMP Distributed Flood / Possible DDoS",
+        "category": "Network Availability",
+        "severity": "CRITICAL",
+        "source": "Live ICMP Monitor",
+        "condition": f">= {settings.ICMP_DDOS_THRESHOLD} (or >= {settings.ICMP_DOS_THRESHOLD}) incoming ICMP Echo Requests to a protected target within {settings.ICMP_WINDOW_SECONDS}s across >= {settings.ICMP_UNIQUE_SOURCE_THRESHOLD} distinct sources",
+        "mitre_id": "N/A — Network Availability Detection",
+        "mitre_name": "ICMP Distributed Flood",
+        "description": "Triggered when abnormal ICMP packet volume exceeds threshold distributed across multiple distinct source IPs."
+    },
+]
+
+def get_rule_metadata(rule_code: str) -> Optional[Dict[str, Any]]:
+    """Look up rule definition by either rule_id (RULE_01) or backend_rule_id (RULE_01_BRUTE_FORCE)."""
+    if not rule_code:
+        return None
+    norm = rule_code.strip().upper()
+    for rule in RULE_REGISTRY:
+        if rule["rule_id"] == norm or rule["backend_rule_id"] == norm:
+            return rule
+    return None
 
 # Regex patterns for rules
 SUSPICIOUS_COMMAND_PATTERNS = [
@@ -67,7 +166,7 @@ def check_brute_force(events: List[Event], db: Session) -> List[AlertCreate]:
                 .where(
                     and_(
                         Event.source_ip == ip,
-                        Event.event_type == "failed_login",
+                        Event.event_type.in_(["failed_login", "auth_failed", "login_failed"]),
                         Event.timestamp >= ten_min_ago
                     )
                 )

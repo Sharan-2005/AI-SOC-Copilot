@@ -6,15 +6,21 @@ from app.ingestion.parsers.csv_parser import parse_csv_content
 from app.ingestion.parsers.text_parser import parse_text_content
 from app.ingestion.parsers.apache_parser import parse_apache_content
 from app.ingestion.parsers.nginx_parser import parse_nginx_content
+from app.ingestion.parsers.xml_parser import parse_xml_content
+from app.ingestion.parsers.zeek_parser import parse_zeek_content
 
 PARSERS = {
     "json": parse_json_content,
+    "ndjson": parse_json_content,
     "csv": parse_csv_content,
+    "xml": parse_xml_content,
+    "zeek": parse_zeek_content,
     "apache": parse_apache_content,
     "nginx": parse_nginx_content,
     "log": parse_text_content,
     "text": parse_text_content,
 }
+
 
 def parse_and_normalize(
     filename: str,

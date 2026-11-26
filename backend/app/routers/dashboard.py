@@ -1,4 +1,5 @@
-from typing import Dict, Any, List
+from collections import OrderedDict
+from typing import Dict, Any
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 from sqlalchemy import select, func, desc
@@ -9,6 +10,7 @@ from app.models.incident import Incident
 
 router = APIRouter(prefix="/api/dashboard", tags=["Dashboard"])
 
+
 @router.get("/stats")
 def get_dashboard_stats(db: Session = Depends(get_db)) -> Dict[str, Any]:
     """
@@ -16,6 +18,9 @@ def get_dashboard_stats(db: Session = Depends(get_db)) -> Dict[str, Any]:
     """
     total_events = db.scalar(select(func.count(Event.id))) or 0
     total_alerts = db.scalar(select(func.count(Alert.id))) or 0
+    active_alerts = db.scalar(
+        select(func.count(Alert.id)).where(Alert.status.in_(["OPEN", "INVESTIGATING"]))
+    ) or 0
     critical_alerts = db.scalar(
         select(func.count(Alert.id)).where(Alert.severity == "CRITICAL")
     ) or 0
@@ -28,7 +33,6 @@ def get_dashboard_stats(db: Session = Depends(get_db)) -> Dict[str, Any]:
         select(Alert.severity, func.count(Alert.id)).group_by(Alert.severity)
     ).all()
     severity_dict = {row[0]: row[1] for row in severity_rows}
-    # Standardize all standard keys
     severity_distribution = [
         {"name": "CRITICAL", "value": severity_dict.get("CRITICAL", 0), "color": "#EF4444"},
         {"name": "HIGH", "value": severity_dict.get("HIGH", 0), "color": "#F97316"},
@@ -48,23 +52,29 @@ def get_dashboard_stats(db: Session = Depends(get_db)) -> Dict[str, Any]:
         {"ip": row[0], "count": row[1]} for row in top_ip_rows
     ]
 
-    # Recent alerts for timeline activity
+    # Recent alerts grouped into chronological time buckets for numeric chart plotting
     recent_alerts = db.scalars(
-        select(Alert).order_by(desc(Alert.timestamp)).limit(10)
+        select(Alert).order_by(desc(Alert.timestamp)).limit(40)
     ).all()
 
-    timeline_data = []
+    buckets: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
     for a in reversed(recent_alerts):
-        timeline_data.append({
-            "time": a.timestamp.strftime("%H:%M:%S") if a.timestamp else "N/A",
-            "title": a.title,
-            "severity": a.severity
-        })
+        label = a.timestamp.strftime("%H:%M") if a.timestamp else "N/A"
+        if label not in buckets:
+            buckets[label] = {"time": label, "count": 0, "critical": 0, "high": 0}
+        buckets[label]["count"] += 1
+        if a.severity == "CRITICAL":
+            buckets[label]["critical"] += 1
+        elif a.severity == "HIGH":
+            buckets[label]["high"] += 1
+
+    timeline_data = list(buckets.values())
 
     return {
         "metrics": {
             "total_events": total_events,
             "total_alerts": total_alerts,
+            "active_alerts": active_alerts,
             "critical_alerts": critical_alerts,
             "open_incidents": open_incidents,
             "high_risk_ips": len(top_source_ips)

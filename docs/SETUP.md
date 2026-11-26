@@ -1,94 +1,86 @@
-# AI SOC Copilot – Setup & Installation Guide
+# AI SOC Copilot – Setup & Installation Guide (Windows & Linux)
 
-This guide walks through setting up the AI SOC Copilot application locally or with Docker containers.
+This guide explains how to set up and run the AI SOC Copilot locally without Docker.
 
 ---
 
 ## 1. Prerequisites
 
-- **Python**: Version 3.10 through 3.14.
-- **Node.js**: Version 18.0 or newer (npm 9+).
-- **PostgreSQL**: Version 15+ (Local instance, Docker container, or hosted Supabase database).
-- **Git**: For version control.
+- **Python**: Version 3.10 to 3.14 (with `python` added to PATH on Windows)
+- **Node.js & npm**: Version 18.0 or newer
+- **Supabase PostgreSQL** (or PostgreSQL 15+ instance)
+- **Npcap (Windows Live Packet Capture only)**: Download from [https://npcap.com/#download](https://npcap.com/#download) and enable *"Install Npcap in WinPcap API-compatible Mode"*.
 
 ---
 
-## 2. Local Development Setup
+## 2. Configure Environment (`.env`)
 
-### Step 2.1: Clone and Configure Environment
-```bash
-git clone <repository-url>
-cd "Major Project"
-cp .env.example .env
-```
+Copy `.env.example` to `.env` in the repository root and set:
+- `DATABASE_URL`: Your Supabase PostgreSQL connection string
+- `GEMINI_API_KEY`: Google AI Studio API key (`GEMINI_MODEL=gemini-3.8-flash`)
+- `VIRUSTOTAL_API_KEY`: VirusTotal API v3 key
+- `ABUSEIPDB_API_KEY`: (Optional) AbuseIPDB API v2 key
+- `PROTECTED_TARGET_IPS`: Comma-separated list of protected server IPs (e.g., `127.0.0.1` or your protected server IP)
 
-Edit `.env` to configure your PostgreSQL credentials:
-```ini
-# Local PostgreSQL
-DATABASE_URL=postgresql://postgres:postgres@localhost:5432/soc_copilot
+> Never commit `.env` to Git.
 
-# OR Supabase Hosted PostgreSQL
-# DATABASE_URL=postgresql://postgres.[ref]:[password]@aws-0-[region].pooler.supabase.com:6543/postgres
-```
+---
 
-### Step 2.2: Backend Initialization
-```bash
+## 3. Database Schema & Migrations
+
+Tables and baseline MITRE ATT&CK techniques (`T1110`, `T1046`, `T1059`, `T1071`, `T1190`, `T1078`, `T1548`) are automatically initialized on backend startup via `init_tables()`.
+
+To apply SQL DDL & migrations manually on PostgreSQL / Supabase SQL Editor:
+1. Run `database/schema.sql`
+2. Run `database/migrations/001_phase4_and_rules_sync.sql`
+3. Run `database/seed.sql`
+
+---
+
+## 4. Run Backend (Terminal 1 — Windows PowerShell)
+
+```powershell
 cd backend
 python -m venv .venv
-
-# On Windows:
-.venv\Scripts\activate
-
-# On Linux/macOS:
-source .venv/bin/activate
-
+.\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-```
-
-Run database migrations/schema:
-```bash
-# Execute schema.sql against your PostgreSQL instance
-psql -d soc_copilot -U postgres -f ../database/schema.sql
-```
-
-Launch the FastAPI backend server:
-```bash
+python -m app.database.init_db
 uvicorn app.main:app --reload --port 8000
 ```
-Verify the backend is live by opening `http://127.0.0.1:8000/api/health` in your browser.
 
-### Step 2.3: Frontend Initialization
-In a separate terminal:
-```bash
+- Health check: `http://127.0.0.1:8000/api/health`
+- Swagger API Docs: `http://127.0.0.1:8000/docs`
+
+---
+
+## 5. Run Frontend (Terminal 2 — Windows PowerShell)
+
+```powershell
 cd frontend
 npm install
 npm run dev
 ```
-Open `http://localhost:5173` to access the SOC Copilot web console.
+
+Open `http://localhost:5173`. Vite automatically proxies `/api/*` requests to `http://127.0.0.1:8000`.
 
 ---
 
-## 3. Docker Compose Setup
+## 6. Live ICMP Sensor Deployment (Phase 5)
 
-To start all services (PostgreSQL database, FastAPI backend, and React frontend) with a single command:
+- **Local Testing**: Run on your Windows host with Npcap installed and configure `PROTECTED_TARGET_IPS` to your host IP or `127.0.0.1`. Outgoing pings (such as `ping 8.8.8.8`) are classified as Egress and excluded from DoS alerts.
+- **Remote Website / Server Protection**: A personal laptop cannot observe inbound Internet packets reaching a remote website or cloud origin. Deploy the AI SOC Copilot backend sensor directly on the protected server (or on an authorized perimeter TAP/SPAN port) and set `PROTECTED_TARGET_IPS` to the server's real IP.
 
-```bash
-docker compose up --build
+---
+
+## 7. Running Automated Tests
+
+Backend (from `backend/`):
+```powershell
+pytest tests/ -v
 ```
 
-Services will be mapped as follows:
-- **Frontend Dashboard**: `http://localhost:5173`
-- **FastAPI Backend API**: `http://localhost:8000`
-- **Interactive Swagger Docs**: `http://localhost:8000/docs`
-- **PostgreSQL Database**: `localhost:5432`
-
----
-
-## 4. Verification
-
-1. Check Backend:
-   ```bash
-   curl http://127.0.0.1:8000/api/health
-   ```
-2. Check Frontend:
-   Open browser at `http://localhost:5173` and confirm the SOC status card reflects `System Status: Operational` and `Database: Connected`.
+Frontend build & tests (from `frontend/`):
+```powershell
+npm run build
+npm test
+```

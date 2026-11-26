@@ -119,7 +119,7 @@ export default function EventsPage() {
           </button>
         </form>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center space-x-2 text-xs font-mono">
             <span className="text-slate-400">Event Type:</span>
             <select
@@ -130,9 +130,12 @@ export default function EventsPage() {
               <option value="">ALL</option>
               <option value="failed_login">failed_login</option>
               <option value="successful_login">successful_login</option>
-              <option value="port_scan">port_scan</option>
-              <option value="network_flow">network_flow</option>
+              <option value="http_request">http_request</option>
+              <option value="connection">connection</option>
+              <option value="dns_query">dns_query</option>
               <option value="command_exec">command_exec</option>
+              <option value="icmp_flood">icmp_flood</option>
+              <option value="icmp_distributed_flood">icmp_distributed_flood</option>
             </select>
           </div>
 
@@ -145,9 +148,13 @@ export default function EventsPage() {
             >
               <option value="">ALL</option>
               <option value="auth_log">auth_log</option>
+              <option value="syslog">syslog</option>
+              <option value="apache_access">apache_access</option>
+              <option value="nginx_access">nginx_access</option>
               <option value="suricata">suricata</option>
               <option value="wazuh">wazuh</option>
               <option value="zeek">zeek</option>
+              <option value="live_icmp">live_icmp</option>
               <option value="simulator">simulator</option>
             </select>
           </div>

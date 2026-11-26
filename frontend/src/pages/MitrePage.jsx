@@ -87,7 +87,7 @@ export default function MitrePage() {
             </div>
           </div>
           <span className="text-[10px] font-mono text-cyan-400 bg-cyan-950/60 px-2 py-0.5 rounded border border-cyan-800 self-start sm:self-auto">
-            7 ACTIVE RULES (PHASES 1–5)
+            {rules.length} ACTIVE RULES
           </span>
         </div>
 

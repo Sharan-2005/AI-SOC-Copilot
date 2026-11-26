@@ -124,7 +124,7 @@ export default function AlertsPage() {
         </form>
 
         {/* Dropdown Filters */}
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           
           {/* Severity filter */}
           <div className="flex items-center space-x-2">

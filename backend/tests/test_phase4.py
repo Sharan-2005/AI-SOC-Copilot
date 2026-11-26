@@ -242,5 +242,5 @@ def test_reject_unsupported_file_extension():
         assert response.status_code == 400
         data = response.json()
         assert "Unsupported file format" in data["detail"]
-        assert "Only .log, .txt, .json, and .csv files are permitted" in data["detail"]
+        assert "Only .log, .txt, .json, .ndjson, .csv, and .xml files are permitted" in data["detail"]
 

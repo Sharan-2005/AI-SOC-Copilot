@@ -9,8 +9,8 @@ const api = axios.create({
 });
 
 // 1. Health Probe
-export const checkHealth = async () => {
-  const res = await api.get('/health');
+export const checkHealth = async (probe = false) => {
+  const res = await api.get('/health', { params: probe ? { probe: true } : {} });
   return res.data;
 };
 
@@ -99,20 +99,27 @@ export const fetchDetectionRules = async () => {
   return res.data;
 };
 
-// 7. Log Ingestion & Upload (Phase 4)
-export const uploadLogFile = async (file) => {
+// 7. Log Ingestion & Upload
+export const uploadLogFile = async (file, onProgress = null) => {
   const formData = new FormData();
   formData.append('file', file);
   const res = await api.post('/logs/upload', formData, {
     headers: {
       'Content-Type': 'multipart/form-data',
     },
-    timeout: 180000, // 3 minutes timeout for bulk log processing
+    timeout: 180000,
+    onUploadProgress: onProgress
+      ? (evt) => {
+          if (evt.total) {
+            onProgress(Math.round((evt.loaded * 100) / evt.total));
+          }
+        }
+      : undefined,
   });
   return res.data;
 };
 
-// 8. Attack Simulator (Phase 4 & Phase 5)
+// 8. Attack Simulator
 export const simulateAttack = async (scenario) => {
   const endpoint =
     scenario === 'brute_force'
@@ -128,7 +135,7 @@ export const simulateAttack = async (scenario) => {
   return res.data;
 };
 
-// 9. System Management - Clear All SOC Operational Data
+// 9. System Management
 export const clearSocData = async () => {
   const res = await api.delete('/system/clear-data');
   return res.data;
@@ -147,6 +154,11 @@ export const fetchIcmpStats = async () => {
 
 export const fetchIcmpEvents = async (params = {}) => {
   const res = await api.get('/icmp/events', { params });
+  return res.data;
+};
+
+export const fetchIcmpSimulationEvents = async (params = {}) => {
+  const res = await api.get('/icmp/simulation-events', { params });
   return res.data;
 };
 
@@ -201,6 +213,62 @@ export const simulateIcmpTraffic = async (scenario, options = {}) => {
 
 export const resetIcmpStats = async () => {
   const res = await api.post('/icmp/reset');
+  return res.data;
+};
+
+// 11. Phase 4 - Google Gemini AI Copilot
+export const fetchAiStatus = async (probe = false) => {
+  const res = await api.get('/ai/status', { params: probe ? { probe: true } : {} });
+  return res.data;
+};
+
+export const analyzeAlertWithAi = async (alertId, refresh = false) => {
+  const res = await api.post(`/ai/analyze-alert/${alertId}`, null, {
+    params: refresh ? { refresh: true } : {},
+    timeout: 45000,
+  });
+  return res.data;
+};
+
+export const analyzeIncidentWithAi = async (incidentId, refresh = false) => {
+  const res = await api.post(`/ai/analyze-incident/${incidentId}`, null, {
+    params: refresh ? { refresh: true } : {},
+    timeout: 45000,
+  });
+  return res.data;
+};
+
+export const chatWithCopilot = async (message, context = {}) => {
+  const res = await api.post(
+    '/ai/chat',
+    { message, context },
+    { timeout: 45000 }
+  );
+  return res.data;
+};
+
+// 12. Phase 4 - Threat Intelligence (VirusTotal / AbuseIPDB)
+export const lookupIpThreatIntel = async (ip, refresh = false) => {
+  const res = await api.get(`/threat-intel/ip/${encodeURIComponent(ip)}`, {
+    params: refresh ? { refresh: true } : {},
+    timeout: 20000,
+  });
+  return res.data;
+};
+
+export const lookupDomainThreatIntel = async (domain, refresh = false) => {
+  const res = await api.get(`/threat-intel/domain/${encodeURIComponent(domain)}`, {
+    params: refresh ? { refresh: true } : {},
+    timeout: 20000,
+  });
+  return res.data;
+};
+
+export const lookupHashThreatIntel = async (fileHash, refresh = false) => {
+  const res = await api.get(`/threat-intel/hash/${encodeURIComponent(fileHash)}`, {
+    params: refresh ? { refresh: true } : {},
+    timeout: 20000,
+  });
   return res.data;
 };
 

@@ -75,8 +75,15 @@ def correlate_alerts(new_alerts: List[Alert], db: Session) -> List[Incident]:
                     db.add(IncidentAlert(incident_id=target_incident.id, alert_id=alert.id))
                     existing_alert_ids.add(alert.id)
 
-            # Update incident summary
+            # Update incident summary, severity, and confidence
             unique_rules = {a.title for a in combined_alerts}
+            severities = [a.severity for a in combined_alerts] + [target_incident.severity]
+            highest_severity = (
+                "CRITICAL" if "CRITICAL" in severities
+                else ("HIGH" if "HIGH" in severities else ("MEDIUM" if "MEDIUM" in severities else "LOW"))
+            )
+            target_incident.severity = highest_severity
+            target_incident.confidence = min(0.95, max(target_incident.confidence or 0.80, 0.80 + (len(unique_rules) * 0.05)))
             target_incident.summary = (
                 f"Correlated {len(existing_alert_ids)} alerts ({', '.join(sorted(unique_rules))}) "
                 f"originating from {ip}."

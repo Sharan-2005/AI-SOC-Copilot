@@ -376,7 +376,7 @@ html[data-theme="light"] .border-red-800 {
 }
 
 /* Supported Formats Banner Pill Tags */
-html[data-theme="light"] .bg-black\/40 {
+html[data-theme="light"] span.bg-black\/40 {
   background-color: #E0F2FE !important;
   border-color: #BAE6FD !important;
   color: #0369A1 !important;

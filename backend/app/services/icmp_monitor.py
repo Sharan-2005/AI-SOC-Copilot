@@ -49,6 +49,7 @@ class IcmpMonitorService:
         self._active_interface_ip: Optional[str] = None
         self._capture_driver_available: bool = False
         self._driver_status_message: str = ""
+        self._last_capture_error: Optional[str] = None
 
         self.window_seconds: int = settings.ICMP_WINDOW_SECONDS
         self._protected_target_ips: List[str] = list(settings.protected_target_ips_list)
@@ -153,8 +154,8 @@ class IcmpMonitorService:
             self._active_interface_ip = "127.0.0.1"
 
         if not self._protected_target_ips:
-            fallback_target = self._active_interface_ip or "10.171.83.105"
-            self._protected_target_ips = [fallback_target, "127.0.0.1"]
+            fallback_target = self._active_interface_ip or "127.0.0.1"
+            self._protected_target_ips = [fallback_target] if fallback_target == "127.0.0.1" else [fallback_target, "127.0.0.1"]
             self.detector.set_protected_targets(self._protected_target_ips)
 
     def _is_local_sender(self, ip: str) -> bool:
@@ -348,7 +349,8 @@ class IcmpMonitorService:
             active_info = self.get_active_interface()
             selected_name = interface or active_info.get("name") or "default"
             self._active_interface_name = selected_name
-            self._active_interface_ip = active_info.get("ip") or "10.171.83.105"
+            self._active_interface_ip = active_info.get("ip") or "127.0.0.1"
+            self._last_capture_error = None
 
             # Check if real capture driver is available
             driver_ok, driver_msg = self._inspect_packet_capture_driver()
@@ -438,6 +440,7 @@ class IcmpMonitorService:
             logger.error(f"AsyncSniffer failed on {target_iface}: {exc}")
             with self._lock:
                 self._running = False
+                self._last_capture_error = f"Packet capture failed on '{target_iface}': {exc}. Verify Npcap and administrator privileges."
             return
 
         last_tick = time.time()
@@ -559,12 +562,12 @@ class IcmpMonitorService:
             return
 
         # Cooldown check: 15s between duplicate alerts of same state
-        if self._real_last_alert_state == result.state and self._real_last_alert_time:
-            if (now - self._real_last_alert_time).total_seconds() < 15.0:
-                return
-
-        self._real_last_alert_time = now
-        self._real_last_alert_state = result.state
+        with self._lock:
+            if self._real_last_alert_state == result.state and self._real_last_alert_time:
+                if (now - self._real_last_alert_time).total_seconds() < 15.0:
+                    return
+            self._real_last_alert_time = now
+            self._real_last_alert_state = result.state
 
         db = None
         try:
@@ -661,7 +664,7 @@ class IcmpMonitorService:
             is_local_host_target = bool(not targets or any(t in host_ips for t in targets))
 
             sensor_info = {
-                "sensor_host_ip": self._active_interface_ip or "10.171.83.105",
+                "sensor_host_ip": self._active_interface_ip or "127.0.0.1",
                 "sensor_mode": "HOST_BASED" if is_local_host_target else "REMOTE_TARGET",
                 "can_observe_target_traffic": is_local_host_target,
                 "visibility_explanation": (
@@ -675,11 +678,12 @@ class IcmpMonitorService:
                 "is_running": self._running,
                 "status_display": status_display,
                 "interface": active_iface.get("name") or self._active_interface_name or "Wi-Fi",
-                "interface_ip": active_iface.get("ip") or self._active_interface_ip or "10.171.83.105",
+                "interface_ip": active_iface.get("ip") or self._active_interface_ip or "127.0.0.1",
                 "protected_target_ips": targets,
                 "sensor_info": sensor_info,
                 "driver_available": driver_ok,
                 "driver_message": driver_msg if not driver_ok else None,
+                "capture_error": self._last_capture_error,
                 "capture_mode": "REAL" if self._running else "STOPPED",
                 "packets_observed": self._real_total_observed if self._running else 0,
                 "protected_incoming_requests": res.protected_incoming_requests if self._running else 0,
@@ -736,6 +740,13 @@ class IcmpMonitorService:
         """
         with self._lock:
             return list(self._real_recent_events)[-limit:]
+
+    def get_simulation_events(self, limit: int = 50) -> List[Dict[str, Any]]:
+        """
+        Returns recent isolated Local Test / Simulation events (never mixed into real telemetry).
+        """
+        with self._lock:
+            return list(self._sim_recent_events)[-limit:]
 
     def reset_stats(self):
         """
@@ -888,7 +899,7 @@ class IcmpMonitorService:
                     source="simulator_icmp",
                     host="soc-demo-simulator",
                     source_ip=sim_result.primary_source_ip if sim_result.state == STATE_POSSIBLE_DOS else f"{sim_result.unique_sources} distributed IPs (SIMULATED)",
-                    destination_ip=target_ip,
+                    destination_ip=effective_target,
                     protocol="ICMP",
                     event_type="icmp_flood" if sim_result.state == STATE_POSSIBLE_DOS else "icmp_distributed_flood",
                     raw_data={
@@ -909,7 +920,7 @@ class IcmpMonitorService:
                     title=f"[SIMULATION] {sim_result.alert_candidate.title}",
                     description=f"[SIMULATION DEMO] {sim_result.alert_candidate.description}",
                     source_ip=sim_result.alert_candidate.source_ip,
-                    destination_ip=target_ip,
+                    destination_ip=effective_target,
                     severity=sim_result.alert_candidate.severity,
                     status="OPEN",
                     detection_rule=sim_result.alert_candidate.detection_rule,
@@ -948,7 +959,7 @@ class IcmpMonitorService:
             "mode": "SIMULATION — NOT LIVE PACKET CAPTURE",
             "scenario": sc,
             "packets_generated": len(synthetic_packets),
-            "target_ip": target_ip,
+            "target_ip": effective_target,
             "detection_state": sim_result.state,
             "detection_label": sim_result.state_label,
             "current_rate_pps": sim_result.packets_per_second,

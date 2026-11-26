@@ -72,12 +72,17 @@ CREATE TABLE IF NOT EXISTS ai_analyses (
     id SERIAL PRIMARY KEY,
     alert_id INTEGER REFERENCES alerts(id) ON DELETE CASCADE,
     incident_id INTEGER REFERENCES incidents(id) ON DELETE CASCADE,
+    analysis_type VARCHAR(64),
+    model_name VARCHAR(128),
     attack_type VARCHAR(128),
     severity VARCHAR(32),
     confidence FLOAT,
+    summary TEXT,
     explanation TEXT,
+    impact TEXT,
     evidence JSONB,
     recommendations JSONB,
+    next_steps JSONB,
     mitre_techniques JSONB,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );

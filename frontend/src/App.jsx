@@ -8,6 +8,8 @@ import IncidentsPage from './pages/IncidentsPage';
 import IncidentDetailsPage from './pages/IncidentDetailsPage';
 import EventsPage from './pages/EventsPage';
 import MitrePage from './pages/MitrePage';
+import DetectionRulesPage from './pages/DetectionRulesPage';
+import CopilotPage from './pages/CopilotPage';
 import SystemHealthPage from './pages/SystemHealthPage';
 import LogUploadPage from './pages/LogUploadPage';
 import IcmpMonitorPage from './pages/IcmpMonitorPage';
@@ -25,9 +27,10 @@ export default function App() {
           <Route path="incidents" element={<IncidentsPage />} />
           <Route path="incidents/:id" element={<IncidentDetailsPage />} />
           <Route path="events" element={<EventsPage />} />
+          <Route path="rules" element={<DetectionRulesPage />} />
           <Route path="mitre" element={<MitrePage />} />
+          <Route path="copilot" element={<CopilotPage />} />
           <Route path="system" element={<SystemHealthPage />} />
-          {/* Catch-all redirect to Dashboard */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

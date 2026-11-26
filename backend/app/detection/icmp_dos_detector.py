@@ -208,8 +208,8 @@ class IcmpDosDetector:
         if is_ddos:
             desc = (
                 f"Possible ICMP DDoS detected: {target_count} incoming ICMP Echo Requests ({pps} pps) "
-                f"observed across {unique_sources} distributed sources targeting {target_ip or 'protected server'} "
-                f"within {self.window_seconds}s window."
+                f"observed across {unique_sources} source IPs targeting {target_ip or 'protected server'} "
+                f"within {self.window_seconds}s window. Note: distributed source IPs may reflect spoofed addresses; verify upstream traffic."
             )
             alert = AlertCreate(
                 title="Possible ICMP DDoS Detected",
@@ -236,7 +236,7 @@ class IcmpDosDetector:
                 detection_category="Network Availability",
                 detection_type="ICMP Distributed Flood",
                 description=desc,
-                protected_target_ips=list(self.protected_target_ips),
+                protected_target_ips=list(active_targets),
                 protected_incoming_requests=target_count,
                 outgoing_requests=outgoing_count,
                 replies_observed=reply_count,
@@ -247,7 +247,7 @@ class IcmpDosDetector:
             desc = (
                 f"Possible ICMP DoS detected: {target_count} incoming ICMP Echo Requests ({pps} pps) "
                 f"observed from primary source {primary_source_ip} targeting {target_ip or 'protected server'} "
-                f"within {self.window_seconds}s window."
+                f"within {self.window_seconds}s window. Threshold match requires analyst verification."
             )
             alert = AlertCreate(
                 title="Possible ICMP DoS Detected",
@@ -274,7 +274,7 @@ class IcmpDosDetector:
                 detection_category="Network Availability",
                 detection_type="ICMP Flood",
                 description=desc,
-                protected_target_ips=list(self.protected_target_ips),
+                protected_target_ips=list(active_targets),
                 protected_incoming_requests=target_count,
                 outgoing_requests=outgoing_count,
                 replies_observed=reply_count,
@@ -301,7 +301,7 @@ class IcmpDosDetector:
                 detection_category="Network Availability",
                 detection_type="ICMP Elevated Activity",
                 description=desc,
-                protected_target_ips=list(self.protected_target_ips),
+                protected_target_ips=list(active_targets),
                 protected_incoming_requests=target_count,
                 outgoing_requests=outgoing_count,
                 replies_observed=reply_count,
@@ -324,7 +324,7 @@ class IcmpDosDetector:
             detection_category="Network Availability",
             detection_type="NORMAL",
             description="ICMP traffic is within normal baseline limits.",
-            protected_target_ips=list(self.protected_target_ips),
+            protected_target_ips=list(active_targets),
             protected_incoming_requests=target_count,
             outgoing_requests=outgoing_count,
             replies_observed=reply_count,

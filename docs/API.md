@@ -1,138 +1,68 @@
 # AI SOC Copilot – REST API Reference
 
-Base URL: `http://localhost:8000` (or configured deployment host)
-All endpoints respond with `application/json` unless otherwise specified.
+Base URL: `http://127.0.0.1:8000`
+Interactive OpenAPI docs: `http://127.0.0.1:8000/docs`
 
 ---
 
-## 1. System Health
+## 1. System Health & Maintenance
 
-### `GET /api/health`
-Returns the status of the backend, database connection state, environment mode, and server timestamp.
-
-**Response (200 OK):**
-```json
-{
-  "status": "ok",
-  "version": "1.0.0",
-  "environment": "development",
-  "database": {
-    "connected": true,
-    "dialect": "postgresql",
-    "latency_ms": 4.2
-  },
-  "timestamp": "2026-09-16T22:30:00.000Z"
-}
-```
+- `GET /api/health?probe=false`: Returns Backend, Supabase PostgreSQL (with latency), Google Gemini AI, VirusTotal, Detection Engine (7 rules), and Live ICMP Capture health (`ONLINE`, `OFFLINE`, `NOT CONFIGURED`, `RATE LIMITED`, `DEGRADED`). Set `probe=true` to trigger live external API probes.
+- `DELETE /api/system/clear-data`: Clears operational records (`ai_analyses`, `incident_alerts`, `alerts`, `incidents`, `events`, `threat_intelligence`, `audit_logs`) while preserving `users` and `mitre_techniques`.
 
 ---
 
-## 2. Ingestion & Logs
+## 2. Log Ingestion & Normalization
 
-### `POST /api/logs/upload`
-Upload log files (`.log`, `.txt`, `.json`, `.csv`, `.xml`, `.ndjson`, Suricata, Wazuh, Zeek).
-- **Body**: `multipart/form-data` containing `file`
-- **Response (200 OK)**:
-  ```json
-  {
-    "filename": "auth.log",
-    "detected_format": "linux_auth",
-    "total_records": 120,
-    "parsed_records": 118,
-    "failed_records": 2,
-    "warnings": ["Line 42: malformed syslog header"],
-    "alerts_generated": 3
-  }
-  ```
-
-### `POST /api/ingest/event`
-Ingests a single normalized event.
-
-### `POST /api/ingest/suricata`
-Ingests raw Suricata EVE JSON events.
-
-### `POST /api/ingest/wazuh`
-Ingests raw Wazuh JSON alerts.
-
-### `POST /api/ingest/zeek`
-Ingests Zeek connection or DNS log records.
+- `POST /api/logs/upload`: Multipart file upload supporting `.log`, `.txt`, `.json`, `.ndjson`, `.csv`, `.xml` (including Linux Auth/Syslog, Apache, Nginx, Suricata EVE, Wazuh, Zeek TSV/JSON). Returns `total_records`, `parsed_records`, `failed_records`, `alerts_created`, `incidents_created`.
+- `POST /api/ingest/event`: Ingest single unstructured/canonical JSON event.
+- `POST /api/ingest/suricata`: Ingest Suricata EVE JSON record(s).
+- `POST /api/ingest/wazuh`: Ingest Wazuh JSON alert(s).
+- `POST /api/ingest/zeek`: Ingest Zeek JSON record(s).
 
 ---
 
-## 3. Events
+## 3. Events, Alerts & Incidents
 
-- `GET /api/events`: Paginated list of security events. Filters: `source_ip`, `destination_ip`, `event_type`, `start_time`, `end_time`.
-- `GET /api/events/{id}`: Retrieve detailed event by ID with raw log payload.
-- `POST /api/events`: Create an event manually or via simulator.
-
----
-
-## 4. Alerts
-
-- `GET /api/alerts`: List alerts with filters: `severity`, `status`, `source_ip`.
-- `GET /api/alerts/{id}`: Detailed alert with associated events and AI analysis.
-- `POST /api/alerts`: Create an alert directly.
-- `PATCH /api/alerts/{id}`: Update alert status (`OPEN`, `INVESTIGATING`, `RESOLVED`, `FALSE_POSITIVE`).
-- `DELETE /api/alerts/{id}`: Delete an alert (Admin only).
+- `GET /api/events`, `GET /api/events/{id}`, `POST /api/events`
+- `GET /api/alerts`, `GET /api/alerts/{id}`, `POST /api/alerts`, `PATCH /api/alerts/{id}`, `DELETE /api/alerts/{id}`
+- `GET /api/incidents`, `GET /api/incidents/{id}`, `POST /api/incidents`, `PATCH /api/incidents/{id}`
+- `GET /api/dashboard/stats`: Aggregated metrics, severity distribution, top source IPs, and numeric alert timeline.
 
 ---
 
-## 5. Incidents
+## 4. Detection Rules & MITRE ATT&CK
 
-- `GET /api/incidents`: List correlated incidents.
-- `GET /api/incidents/{id}`: Detailed incident with linked alerts, timeline, and AI investigation summary.
-- `POST /api/incidents`: Create or trigger incident correlation.
-- `PATCH /api/incidents/{id}`: Update incident status or priority.
+- `GET /api/mitre/rules`: Authoritative registry of `RULE_01` through `RULE_07` with detection conditions, sources, severities, and verified MITRE mappings.
+- `GET /api/mitre/techniques`, `GET /api/mitre/techniques/{technique_id}`
 
 ---
 
-## 6. AI & Copilot
+## 5. AI Copilot (Google Gemini)
 
-### `POST /api/ai/analyze-alert/{alert_id}`
-Triggers Gemini analysis of an alert using associated events and threat intel.
-**Response (200 OK):**
-```json
-{
-  "alert_id": 103,
-  "attack_type": "Possible SSH Brute Force",
-  "severity": "HIGH",
-  "confidence": 0.88,
-  "explanation": "High volume of failed authentication attempts from 192.168.1.150 targeting port 22 within a 60-second window.",
-  "evidence": ["37 failed logins in 45 seconds", "Single source IP"],
-  "mitre_techniques": ["T1110.001"],
-  "recommendations": ["Block source IP at edge firewall", "Verify SSH key authentication enforcement"]
-}
-```
-
-### `POST /api/ai/analyze-incident/{incident_id}`
-Analyzes multiple correlated alerts to reconstruct the attack timeline.
-
-### `POST /api/ai/summarize-incident/{incident_id}`
-Generates a concise executive and technical summary of the incident.
-
-### `POST /api/ai/chat`
-Interactive SOC Copilot chat session utilizing backend tool calling.
-- **Request Body**:
-  ```json
-  {
-    "message": "Investigate alert 103 and check if the source IP is known to AbuseIPDB.",
-    "context": { "incident_id": 4 }
-  }
-  ```
+- `GET /api/ai/status?probe=false`: Gemini availability status and active model.
+- `POST /api/ai/analyze-alert/{alert_id}?refresh=false`: Evidence-grounded alert analysis persisted to `ai_analyses` (returns deterministic fallback when Gemini is unavailable).
+- `GET /api/ai/alert-analysis/{alert_id}`
+- `POST /api/ai/analyze-incident/{incident_id}?refresh=false`: Incident timeline synthesis & kill-chain analysis.
+- `GET /api/ai/incident-analysis/{incident_id}`
+- `POST /api/ai/summarize-incident/{incident_id}`
+- `POST /api/ai/chat`: Natural-language SOC query grounded in database evidence (`{ "message": "...", "context": { "alert_id": 1 } }`).
 
 ---
 
-## 7. Threat Intelligence & MITRE
+## 6. Threat Intelligence (VirusTotal & AbuseIPDB)
 
-- `GET /api/threat-intel/ip/{ip}`: Retrieve cached or live reputation from VirusTotal / AbuseIPDB.
-- `GET /api/mitre/techniques`: List mapped MITRE ATT&CK techniques.
-- `GET /api/mitre/techniques/{technique_id}`: Retrieve specific technique details and associated detections.
+- `GET /api/threat-intel/status?probe=false`
+- `GET /api/threat-intel/ip/{ip}?refresh=false`: IP reputation lookup with private/loopback IP protection and PostgreSQL caching.
+- `GET /api/threat-intel/domain/{domain}?refresh=false`
+- `GET /api/threat-intel/hash/{file_hash}?refresh=false`
 
 ---
 
-## 8. Dashboard
+## 7. Live ICMP Monitoring (Phase 5)
 
-- `GET /api/dashboard/stats`: High-level metrics (total events, open alerts, critical incidents, active hosts).
-- `GET /api/dashboard/timeline`: Event volume and alert counts grouped by time bucket.
-- `GET /api/dashboard/severity-distribution`: Count of alerts grouped by severity.
-- `GET /api/dashboard/top-source-ips`: Top offending source IP addresses with alert counts.
+- `GET /api/icmp/status`, `GET /api/icmp/stats`, `GET /api/icmp/events`, `GET /api/icmp/simulation-events`
+- `GET /api/icmp/targets`, `PUT /api/icmp/targets`
+- `GET /api/icmp/interfaces`, `GET /api/icmp/active-interface`, `GET /api/icmp/driver-status`
+- `POST /api/icmp/start`, `POST /api/icmp/stop`, `POST /api/icmp/reset`
+- `POST /api/icmp/simulate`: Isolated local test simulation (`normal`, `suspicious`, `dos`, `ddos`).

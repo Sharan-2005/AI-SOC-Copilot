@@ -140,9 +140,17 @@ def get_traffic_stats() -> Dict[str, Any]:
 @router.get("/events", summary="Get Recent ICMP Detection Events")
 def get_recent_icmp_events(limit: int = Query(default=50, ge=1, le=200)) -> List[Dict[str, Any]]:
     """
-    Returns recent ICMP security alerts and events captured during monitoring.
+    Returns recent REAL ICMP security alerts and events captured during live monitoring.
     """
     return icmp_monitor_service.get_recent_events(limit=limit)
+
+
+@router.get("/simulation-events", summary="Get Recent Simulated ICMP Test Events")
+def get_simulation_icmp_events(limit: int = Query(default=50, ge=1, le=200)) -> List[Dict[str, Any]]:
+    """
+    Returns recent isolated Local Test / Simulation events (strictly separated from real capture).
+    """
+    return icmp_monitor_service.get_simulation_events(limit=limit)
 
 @router.get("/interfaces", summary="List Available Network Interfaces")
 def get_interfaces(include_advanced: bool = Query(default=False)) -> List[Dict[str, Any]]:

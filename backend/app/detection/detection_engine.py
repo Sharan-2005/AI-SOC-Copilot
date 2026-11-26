@@ -1,11 +1,12 @@
 import logging
-from typing import List, Set
+from typing import List, Set, Tuple
 from datetime import datetime, timedelta, timezone
 from sqlalchemy.orm import Session
 from sqlalchemy import select, and_
 
 from app.models.event import Event
 from app.models.alert import Alert
+from app.models.incident import Incident
 from app.schemas.alert import AlertCreate
 from app.detection.rules import (
     check_brute_force,
@@ -18,13 +19,13 @@ from app.detection.correlator import correlate_alerts
 
 logger = logging.getLogger("detection.engine")
 
-def run_detection(events: List[Event], db: Session) -> List[Alert]:
+def run_detection(events: List[Event], db: Session) -> Tuple[List[Alert], List[Incident]]:
     """
     Executes all deterministic detection rules against the provided events.
     Persists non-duplicate alerts to Supabase PostgreSQL and runs incident correlation.
     """
     if not events:
-        return []
+        return [], []
 
     # 1. Collect potential alerts from all rules
     candidates: List[AlertCreate] = []
