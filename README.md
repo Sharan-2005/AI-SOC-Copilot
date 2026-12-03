@@ -8,7 +8,7 @@ It monitors and analyzes security logs and live network traffic in one place:
 - **Groups related alerts into incidents** with timelines and **MITRE ATT&CK** mappings
 - **Checks IP/Domain/Hash reputation** with **VirusTotal** (and optional AbuseIPDB)
 - **Explains alerts & answers analyst questions** with **Google Gemini AI**
-- **Monitors live ICMP ping floods (DoS / DDoS)** targeting your protected server IPs
+- **Monitors live ICMP ping floods (DoS / DDoS)** targeting your protected server IPs.
 
 ---
 
