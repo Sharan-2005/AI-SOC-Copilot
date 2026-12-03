@@ -17,8 +17,12 @@ from app.routers import (
     ai,
     threat_intel,
     ingest,
+    endpoint,
 )
 from app.database.init_db import init_tables
+from app.services.windows_event_collector import windows_event_collector
+from app.services.local_log_watcher import local_log_watcher
+from app.services.icmp_monitor import icmp_monitor_service
 
 logging.basicConfig(
     level=logging.INFO if not settings.DEBUG else logging.DEBUG,
@@ -35,6 +39,13 @@ async def lifespan(app: FastAPI):
         logger.warning(f"Could not initialize tables at startup (DB might be offline): {exc}")
     yield
     logger.info("Shutting down AI SOC Copilot Backend")
+    try:
+        windows_event_collector.stop()
+        local_log_watcher.stop()
+        if icmp_monitor_service.is_running:
+            icmp_monitor_service.stop()
+    except Exception:
+        pass
 
 app = FastAPI(
     title="AI SOC Copilot API",
@@ -68,6 +79,7 @@ app.include_router(icmp.router)
 app.include_router(ai.router)
 app.include_router(threat_intel.router)
 app.include_router(ingest.router)
+app.include_router(endpoint.router)
 
 @app.get("/", tags=["Root"])
 def root():

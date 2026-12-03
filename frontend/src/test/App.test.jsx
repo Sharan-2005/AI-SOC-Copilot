@@ -14,6 +14,7 @@ import DetectionRulesPage from '../pages/DetectionRulesPage';
 import CopilotPage from '../pages/CopilotPage';
 import IcmpMonitorPage from '../pages/IcmpMonitorPage';
 import SystemHealthPage from '../pages/SystemHealthPage';
+import EndpointMonitorPage from '../pages/EndpointMonitorPage';
 import * as api from '../services/api';
 
 vi.mock('../services/api', () => ({
@@ -51,6 +52,17 @@ vi.mock('../services/api', () => ({
   analyzeIncidentWithAi: vi.fn(),
   chatWithCopilot: vi.fn(),
   lookupIpThreatIntel: vi.fn(),
+  fetchEndpointStatus: vi.fn(),
+  startWindowsEvents: vi.fn(),
+  stopWindowsEvents: vi.fn(),
+  collectWindowsEventsNow: vi.fn(),
+  addWatchedPath: vi.fn(),
+  removeWatchedPath: vi.fn(),
+  startLogWatcher: vi.fn(),
+  stopLogWatcher: vi.fn(),
+  scanWatchedLogsNow: vi.fn(),
+  startAllEndpointMonitors: vi.fn(),
+  stopAllEndpointMonitors: vi.fn(),
 }));
 
 beforeEach(() => {
@@ -176,6 +188,52 @@ beforeEach(() => {
   api.fetchIcmpInterfaces.mockResolvedValue([{ name: 'Wi-Fi', ip: '192.168.1.10' }]);
   api.fetchDriverStatus.mockResolvedValue({ available: true, message: 'Ready' });
   api.fetchProtectedTargets.mockResolvedValue({ protected_targets: ['192.168.1.10'] });
+  api.fetchEndpointStatus.mockResolvedValue({
+    host: {
+      hostname: 'DESKTOP-SOC-01',
+      os_name: 'Windows',
+      os_release: '11',
+      architecture: 'AMD64',
+      local_ips: ['192.168.1.10'],
+      cpu_percent: 18.5,
+      memory_percent: 42.1,
+      memory_total_gb: 16.0,
+      uptime_seconds: 7200,
+      desktop_mode: true,
+      monitoring_scope: 'LOCAL_ENDPOINT',
+      scope_description: 'Monitoring this local Windows computer.',
+    },
+    windows_events: {
+      available: true,
+      is_running: false,
+      status: 'STOPPED',
+      total_collected: 0,
+      alerts_triggered: 0,
+      channels: {
+        Security: { status: 'STANDBY', collected: 0, last_error: null },
+        System: { status: 'STANDBY', collected: 0, last_error: null },
+        Application: { status: 'STANDBY', collected: 0, last_error: null },
+      },
+      recent_events: [],
+    },
+    local_log_watcher: {
+      is_running: false,
+      status: 'STOPPED',
+      watched_paths: ['C:\\Logs\\security.log'],
+      files_tracked: 1,
+      total_events_ingested: 0,
+      alerts_triggered: 0,
+    },
+    icmp_monitor: {
+      is_running: false,
+      driver_available: true,
+      driver_message: 'Npcap ready',
+      interface: 'Wi-Fi',
+      interface_ip: '192.168.1.10',
+      current_pps: 0,
+      total_packets: 0,
+    },
+  });
 });
 
 describe('AI SOC Copilot Frontend Suite', () => {
@@ -318,6 +376,22 @@ describe('AI SOC Copilot Frontend Suite', () => {
       expect(screen.getByText('Google Gemini AI')).toBeInTheDocument();
       expect(screen.getByText('VirusTotal API')).toBeInTheDocument();
       expect(screen.getByText('Supabase PostgreSQL')).toBeInTheDocument();
+    });
+  });
+
+  it('renders Local Endpoint Monitor telemetry and controls', async () => {
+    render(
+      <ThemeProvider>
+        <MemoryRouter>
+          <EndpointMonitorPage />
+        </MemoryRouter>
+      </ThemeProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Local Endpoint Monitor')).toBeInTheDocument();
+      expect(screen.getByText('DESKTOP-SOC-01')).toBeInTheDocument();
+      expect(screen.getByText('Start All Monitoring')).toBeInTheDocument();
     });
   });
 });

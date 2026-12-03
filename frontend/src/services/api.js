@@ -277,4 +277,60 @@ export const lookupHashThreatIntel = async (fileHash, refresh = false) => {
   return res.data;
 };
 
+// 13. Endpoint & Local Computer Monitoring
+export const fetchEndpointStatus = async () => {
+  const res = await api.get('/endpoint/status');
+  return res.data;
+};
+
+export const startWindowsEvents = async (channels = null) => {
+  const res = await api.post('/endpoint/windows-events/start', channels ? { channels } : {});
+  return res.data;
+};
+
+export const stopWindowsEvents = async () => {
+  const res = await api.post('/endpoint/windows-events/stop');
+  return res.data;
+};
+
+export const collectWindowsEventsNow = async () => {
+  const res = await api.post('/endpoint/windows-events/collect-now');
+  return res.data;
+};
+
+export const addWatchedPath = async (path) => {
+  const res = await api.post('/endpoint/watched-paths', { path });
+  return res.data;
+};
+
+export const removeWatchedPath = async (path) => {
+  const res = await api.delete('/endpoint/watched-paths', { params: { path } });
+  return res.data;
+};
+
+export const startLogWatcher = async () => {
+  const res = await api.post('/endpoint/log-watcher/start');
+  return res.data;
+};
+
+export const stopLogWatcher = async () => {
+  const res = await api.post('/endpoint/log-watcher/stop');
+  return res.data;
+};
+
+export const scanWatchedLogsNow = async () => {
+  const res = await api.post('/endpoint/log-watcher/scan-now');
+  return res.data;
+};
+
+export const startAllEndpointMonitors = async () => {
+  const res = await api.post('/endpoint/start-all');
+  return res.data;
+};
+
+export const stopAllEndpointMonitors = async () => {
+  const res = await api.post('/endpoint/stop-all');
+  return res.data;
+};
+
 export default api;

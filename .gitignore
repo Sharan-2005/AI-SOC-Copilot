@@ -30,10 +30,10 @@ share/python-wheels/
 
 # Environment variables & secrets
 .env
-.env.example
 .env*
 .env.local
 .env.*.local
+!.env.example
 *.pem
 *.key
 
@@ -69,3 +69,12 @@ Thumbs.db
 .coverage
 htmlcov/
 .pytest_cache/
+
+# Desktop App build artifacts & local config
+Desktop App/node_modules/
+Desktop App/dist/
+Desktop App/resources/
+!Desktop App/build/
+!Desktop App/build/**
+backend/build/
+backend/dist/

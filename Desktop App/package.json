@@ -1,0 +1,70 @@
+{
+  "name": "ai-soc-copilot-desktop",
+  "version": "1.0.0",
+  "description": "AI-Powered Security Operations Center (SOC) Copilot Windows Desktop Application",
+  "main": "src/main.js",
+  "author": "Sharan Suvarna",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "build:frontend": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-frontend.ps1",
+    "build:backend": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-backend.ps1",
+    "build:installer": "electron-builder --win nsis --x64",
+    "build:all": "npm run build:frontend && npm run build:backend && npm run build:installer"
+  },
+  "build": {
+    "appId": "com.aisoccopilot.desktop",
+    "productName": "AI SOC Copilot",
+    "artifactName": "AI-SOC-Copilot-Setup.exe",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "build/icon.png",
+      "build/icon.ico",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/backend",
+        "to": "backend",
+        "filter": ["**/*"]
+      },
+      {
+        "from": "resources/frontend-dist",
+        "to": "frontend-dist",
+        "filter": ["**/*"]
+      },
+      {
+        "from": "../.env.example",
+        "to": ".env.example"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "requestedExecutionLevel": "asInvoker"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "AI SOC Copilot",
+      "uninstallDisplayName": "AI SOC Copilot",
+      "include": "build/installer.nsh"
+    }
+  },
+  "devDependencies": {
+    "electron": "^35.1.5",
+    "electron-builder": "^26.0.12"
+  }
+}

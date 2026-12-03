@@ -13,6 +13,7 @@ import CopilotPage from './pages/CopilotPage';
 import SystemHealthPage from './pages/SystemHealthPage';
 import LogUploadPage from './pages/LogUploadPage';
 import IcmpMonitorPage from './pages/IcmpMonitorPage';
+import EndpointMonitorPage from './pages/EndpointMonitorPage';
 
 export default function App() {
   return (
@@ -20,6 +21,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={<DashboardLayout />}>
           <Route index element={<DashboardPage />} />
+          <Route path="endpoint" element={<EndpointMonitorPage />} />
           <Route path="upload" element={<LogUploadPage />} />
           <Route path="icmp" element={<IcmpMonitorPage />} />
           <Route path="alerts" element={<AlertsPage />} />

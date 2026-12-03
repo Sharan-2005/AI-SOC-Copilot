@@ -1,6 +1,27 @@
+import os
+from pathlib import Path
 from typing import List, Optional
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import Field
+
+
+def _resolve_env_files():
+    files = [".env", "../.env"]
+    custom = (os.environ.get("SOC_ENV_FILE") or "").strip()
+    if custom:
+        files.append(custom)
+    return tuple(files)
+
+
+def default_data_dir() -> str:
+    env_dir = (os.environ.get("SOC_DATA_DIR") or "").strip()
+    if env_dir:
+        return env_dir
+    if os.name == "nt":
+        appdata = os.environ.get("APPDATA")
+        if appdata:
+            return str(Path(appdata) / "AI SOC Copilot")
+    return str(Path.home() / ".ai-soc-copilot")
 
 
 class Settings(BaseSettings):
@@ -8,6 +29,8 @@ class Settings(BaseSettings):
     DEBUG: bool = Field(default=True)
     HOST: str = Field(default="0.0.0.0")
     PORT: int = Field(default=8000)
+    DESKTOP_MODE: bool = Field(default=False)
+    SOC_DATA_DIR: str = Field(default_factory=default_data_dir)
 
     # PostgreSQL only - local Docker or Supabase
     DATABASE_URL: str = Field(
@@ -72,7 +95,7 @@ class Settings(BaseSettings):
         return url
 
     model_config = SettingsConfigDict(
-        env_file=(".env", "../.env"),
+        env_file=_resolve_env_files(),
         env_file_encoding="utf-8",
         extra="ignore"
     )

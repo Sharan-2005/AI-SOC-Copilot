@@ -18,14 +18,18 @@ import {
   Trash2,
   Radio,
   BookOpen,
-  Sparkles
+  Sparkles,
+  Monitor,
+  KeyRound
 } from 'lucide-react';
 import { checkHealth } from '../services/api';
 import { useTheme } from '../context/ThemeContext';
 import ClearDataModal from '../components/ClearDataModal';
+import DesktopConfigModal from '../components/DesktopConfigModal';
 
 const NAV_ITEMS = [
   { path: '/', label: 'Overview', icon: LayoutDashboard },
+  { path: '/endpoint', label: 'Endpoint Monitor', icon: Monitor },
   { path: '/upload', label: 'Log Ingestion', icon: UploadCloud },
   { path: '/icmp', label: 'Live Network Monitor', icon: Radio },
   { path: '/alerts', label: 'Alerts', icon: AlertTriangle },
@@ -38,10 +42,13 @@ const NAV_ITEMS = [
 ];
 
 export default function DashboardLayout() {
+  const electron = typeof window !== 'undefined' ? window.electronAPI : null;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [dbConnected, setDbConnected] = useState(false);
   const [checking, setChecking] = useState(false);
   const [clearModalOpen, setClearModalOpen] = useState(false);
+  const [configModalOpen, setConfigModalOpen] = useState(false);
+  const [backendAlert, setBackendAlert] = useState(null);
   const location = useLocation();
   const { theme, toggleTheme } = useTheme();
 
@@ -50,8 +57,15 @@ export default function DashboardLayout() {
     try {
       const data = await checkHealth(false);
       setDbConnected(data?.database?.connected === true);
+      setBackendAlert(null);
     } catch {
       setDbConnected(false);
+      if (electron?.getBackendStatus) {
+        const bStatus = await electron.getBackendStatus().catch(() => null);
+        if (bStatus && !bStatus.running) {
+          setBackendAlert(bStatus.error || 'Local Python backend is not running.');
+        }
+      }
     } finally {
       setChecking(false);
     }
@@ -59,6 +73,13 @@ export default function DashboardLayout() {
 
   useEffect(() => {
     probeStatus();
+    if (electron?.getConfigStatus) {
+      electron.getConfigStatus().then((cfg) => {
+        if (cfg && !cfg.hasDatabaseUrl) {
+          setConfigModalOpen(true);
+        }
+      }).catch(() => {});
+    }
     const interval = setInterval(probeStatus, 30000);
     return () => clearInterval(interval);
   }, []);
@@ -200,6 +221,17 @@ export default function DashboardLayout() {
           </div>
 
           <div className="flex items-center space-x-2 sm:space-x-3">
+            {electron && (
+              <button
+                onClick={() => setConfigModalOpen(true)}
+                className="px-2.5 py-1.5 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-cyan-400 transition flex items-center gap-1.5 text-xs font-mono"
+                title="Configure Supabase, Gemini, VirusTotal & Protected IPs"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">API Config</span>
+              </button>
+            )}
+
             <button
               onClick={toggleTheme}
               className="p-2 rounded-lg bg-gray-900 hover:bg-gray-800 border border-gray-800 text-slate-400 hover:text-cyan-400 transition flex items-center gap-1.5 text-xs font-mono"
@@ -241,6 +273,32 @@ export default function DashboardLayout() {
 
         {/* Dynamic Nested Page Content */}
         <main className="p-4 sm:p-6 lg:p-8 flex-1 overflow-x-hidden">
+          {backendAlert && (
+            <div className="mb-4 p-3.5 rounded-xl bg-red-500/10 border border-red-500/40 text-red-300 text-xs font-mono flex flex-wrap items-center justify-between gap-2">
+              <span>Backend Startup Issue: {backendAlert}</span>
+              <div className="flex items-center gap-2">
+                {electron && (
+                  <>
+                    <button
+                      onClick={() => setConfigModalOpen(true)}
+                      className="px-2.5 py-1 rounded bg-gray-900 border border-gray-700 text-cyan-300"
+                    >
+                      Check API Config
+                    </button>
+                    <button
+                      onClick={async () => {
+                        await electron.restartBackend();
+                        setTimeout(probeStatus, 1500);
+                      }}
+                      className="px-2.5 py-1 rounded bg-cyan-600 text-white font-semibold"
+                    >
+                      Restart Backend
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
           <Outlet />
         </main>
       </div>
@@ -248,6 +306,11 @@ export default function DashboardLayout() {
       <ClearDataModal
         isOpen={clearModalOpen}
         onClose={() => setClearModalOpen(false)}
+      />
+      <DesktopConfigModal
+        isOpen={configModalOpen}
+        onClose={() => setConfigModalOpen(false)}
+        onSaved={() => setTimeout(probeStatus, 1500)}
       />
     </div>
   );
